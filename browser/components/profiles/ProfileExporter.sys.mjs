@@ -34,7 +34,9 @@ const EXCLUDED_NAMES = new Set([
 const DATABASE_REGEX = /\.(sqlite|db)$/;
 const DATABASE_SIDECAR_REGEX = /\.(sqlite|db)-(wal|shm|journal)$/;
 
-const DATABASE_PAGES_PER_STEP = 1000;
+// Copy databases in a single step. A copy starts again if the database changes
+// between steps, and databases in read-only directories always appear to change.
+const DATABASE_PAGES_PER_STEP = 0x7fffffff;
 
 /**
  * Exports every profile, together with the files that register them, to a
@@ -81,7 +83,7 @@ export const ProfileExporter = {
           continue;
         }
         let relativePath = dir.getRelativePath(dataRoot).split("/");
-        await this._copyDirectory(
+        await this.copyDirectory(
           dir.path,
           PathUtils.join(destPath, ...relativePath)
         );
@@ -90,7 +92,7 @@ export const ProfileExporter = {
 
       let groupsPath = PathUtils.join(dataRoot.path, PROFILE_GROUPS_DIR);
       if (await IOUtils.exists(groupsPath)) {
-        await this._copyDirectory(
+        await this.copyDirectory(
           groupsPath,
           PathUtils.join(destPath, PROFILE_GROUPS_DIR)
         );
@@ -128,7 +130,14 @@ export const ProfileExporter = {
     return [...dirs.values()];
   },
 
-  async _copyDirectory(sourcePath, destPath) {
+  /**
+   * Copy a profile or profile groups directory that may be in use, leaving out
+   * locks and caches.
+   *
+   * @param {string} sourcePath
+   * @param {string} destPath
+   */
+  async copyDirectory(sourcePath, destPath) {
     await IOUtils.makeDirectory(destPath, { permissions: 0o700 });
 
     for (let childPath of await IOUtils.getChildren(sourcePath)) {
@@ -141,7 +150,7 @@ export const ProfileExporter = {
       try {
         let { type } = await IOUtils.stat(childPath);
         if (type == "directory") {
-          await this._copyDirectory(childPath, childDestPath);
+          await this.copyDirectory(childPath, childDestPath);
         } else if (type == "regular") {
           await this._copyFile(childPath, childDestPath);
         }
@@ -160,8 +169,8 @@ export const ProfileExporter = {
         await this._copyDatabase(sourcePath, destPath);
         return;
       } catch (e) {
-        // Not every file with these extensions is a readable database, so
-        // keep the original files instead.
+        // The file might be locked, read-only or not a database, so copy it
+        // as it is instead.
         lazy.logConsole.warn(`Copying ${sourcePath} without SQLite`, e);
         await IOUtils.remove(destPath);
         for (let suffix of ["-wal", "-journal"]) {

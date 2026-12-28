@@ -114,6 +114,74 @@ add_task(async function test_export_all() {
   Assert.notEqual(second.path, path, "Should not reuse an existing folder");
 });
 
+add_task(async function test_export_locked_database() {
+  let currentDir = getProfileService().currentProfile.rootDir;
+  let connection = await lazy.Sqlite.openConnection({
+    path: PathUtils.join(currentDir.path, "locked.sqlite"),
+  });
+  await connection.execute("CREATE TABLE t (v TEXT)");
+  await connection.execute("BEGIN EXCLUSIVE");
+
+  let { path } = await ProfileExporter.exportAll(gExportRoot.path);
+  await connection.execute("ROLLBACK");
+  await connection.close();
+
+  Assert.ok(
+    await IOUtils.exists(
+      PathUtils.join(path, ...relativeParts(currentDir), "locked.sqlite")
+    ),
+    "Should have copied a database that is locked"
+  );
+});
+
+add_task(async function test_copy_read_only_directory() {
+  let livePath = PathUtils.join(gProfD.path, "live");
+  let sourcePath = PathUtils.join(gProfD.path, "readonly");
+  let destPath = PathUtils.join(gProfD.path, "readonly-copy");
+  await IOUtils.makeDirectory(livePath);
+
+  // Copy the files while the database is open so that they include an empty
+  // write-ahead log and its index, like those of a profile that wasn't closed.
+  // The index is only created for databases that aren't locked exclusively.
+  Services.prefs.setBoolPref("storage.sqlite.exclusiveLock.enabled", false);
+  let connection = await lazy.Sqlite.openConnection({
+    path: PathUtils.join(livePath, "large.sqlite"),
+  });
+  await connection.execute("PRAGMA journal_mode = WAL");
+  await connection.execute("CREATE TABLE t (v BLOB)");
+  await connection.execute("INSERT INTO t VALUES (zeroblob(50000000))");
+  await connection.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+  await IOUtils.copy(livePath, sourcePath, { recursive: true });
+  await connection.close();
+  Services.prefs.clearUserPref("storage.sqlite.exclusiveLock.enabled");
+
+  let files = await IOUtils.getChildren(sourcePath);
+  Assert.equal(files.length, 3, "Should have the database, log and index");
+  for (let file of files) {
+    await IOUtils.setPermissions(file, 0o400);
+  }
+  await IOUtils.setPermissions(sourcePath, 0o500);
+  registerCleanupFunction(async () => {
+    await IOUtils.setPermissions(sourcePath, 0o700);
+    for (let file of files) {
+      await IOUtils.setPermissions(file, 0o600);
+    }
+  });
+
+  await ProfileExporter.copyDirectory(sourcePath, destPath);
+
+  connection = await lazy.Sqlite.openConnection({
+    path: PathUtils.join(destPath, "large.sqlite"),
+  });
+  let rows = await connection.execute("SELECT LENGTH(v) AS size FROM t");
+  await connection.close();
+  Assert.equal(
+    rows[0].getResultByName("size"),
+    50000000,
+    "Should have copied the whole database"
+  );
+});
+
 add_task(async function test_export_skips_missing_profile() {
   let missing = await createTestProfile({ name: "Missing" });
   let missingDir = await missing.rootDir;
