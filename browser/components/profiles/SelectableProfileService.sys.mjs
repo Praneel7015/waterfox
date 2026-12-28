@@ -572,6 +572,8 @@ class SelectableProfileServiceClass extends EventEmitter {
       return;
     }
 
+    await this.#normalizeProfilePaths();
+
     const resetProfilePath = Services.env.get("SELECTABLE_PROFILE_RESET_PATH");
     if (resetProfilePath) {
       await this.#updateProfilePath(
@@ -1720,6 +1722,62 @@ class SelectableProfileServiceClass extends EventEmitter {
     }
 
     ProfilesDatastoreService.notify();
+  }
+
+  /**
+   * Convert a relative profile path that may have been stored on another
+   * platform to use this platform's separators.
+   *
+   * @param {string} path The relative path from the database.
+   * @returns {string} The path using native separators.
+   */
+  #toNativeRelativePath(path) {
+    if (AppConstants.platform === "win") {
+      return path.replaceAll("/", "\\");
+    }
+
+    // Backslashes are valid in file names here, so only convert paths that
+    // have no native separator.
+    return path.includes("/") ? path : path.replaceAll("\\", "/");
+  }
+
+  /**
+   * Rewrite any profile paths stored by another platform, which happens when
+   * the user copies their data directory between operating systems.
+   */
+  async #normalizeProfilePaths() {
+    let rows = await this.#connection.execute("SELECT id, path FROM Profiles;");
+    let paths = new Set(rows.map(row => row.getResultByName("path")));
+
+    let updates = rows
+      .map(row => ({
+        id: row.getResultByName("id"),
+        path: row.getResultByName("path"),
+      }))
+      .filter(({ path }) => this.#toNativeRelativePath(path) != path);
+    if (!updates.length) {
+      return;
+    }
+
+    await this.#connection.executeTransaction(async () => {
+      for (let { id, path } of updates) {
+        let nativePath = this.#toNativeRelativePath(path);
+        if (paths.has(nativePath)) {
+          // The profile was already re-added under its native path.
+          await this.#connection.execute(
+            "DELETE FROM Profiles WHERE id = :id;",
+            { id }
+          );
+          continue;
+        }
+
+        paths.add(nativePath);
+        await this.#connection.execute(
+          "UPDATE Profiles SET path = :path WHERE id = :id;",
+          { id, path: nativePath }
+        );
+      }
+    });
   }
 
   /**
