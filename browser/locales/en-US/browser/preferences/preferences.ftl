@@ -249,6 +249,31 @@ preferences-export-profiles-partial =
   .message = Exported to { $path }. Profiles exported: { $count }. Profiles skipped because they’re missing or stored elsewhere: { $skipped }.
 preferences-export-profiles-error =
   .message = Your profiles couldn’t be exported. Check that the folder is writable and has enough free space, then try again.
+preferences-import-profiles-button =
+  .label = Import profiles
+  .description = Adds profiles from an exported folder, another computer, or this one if they’re missing from the list.
+# This is the title of the dialog used to pick the folder to import from.
+preferences-import-profiles-picker = Choose a folder that contains profiles
+preferences-import-profiles-in-progress =
+  .message = Importing profiles…
+# Variables:
+#   $count (Number) - The number of profiles that were added.
+preferences-import-profiles-done =
+  .message = { $count ->
+      [one] Added { $count } profile. To open it, choose “Manage Profiles”.
+     *[other] Added { $count } profiles. To open them, choose “Manage Profiles”.
+  }
+# Variables:
+#   $count (Number) - The number of profiles that were added.
+#   $skipped (Number) - The number of profiles that could not be added.
+preferences-import-profiles-partial =
+  .message = Profiles added: { $count }. Profiles skipped because they’re in use, belong to another installation, or couldn’t be copied: { $skipped }.
+preferences-import-profiles-existing =
+  .message = The profiles in that folder are already in your list.
+preferences-import-profiles-none =
+  .message = No profiles were found in that folder.
+preferences-import-profiles-error =
+  .message = Your profiles couldn’t be imported. Restart { -brand-short-name } and try again.
 # This string labels the entire copy profile section in the profiles sub-pane.
 preferences-copy-profile-header =
     .label = Copy an existing profile

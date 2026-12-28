@@ -29,6 +29,7 @@ const lazy = XPCOMUtils.declareLazy({
   BackupService: "resource:///modules/backup/BackupService.sys.mjs",
   Weave: "resource://services-sync/main.sys.mjs",
   ProfileExporter: "resource:///modules/profiles/ProfileExporter.sys.mjs",
+  ProfileImporter: "resource:///modules/profiles/ProfileImporter.sys.mjs",
   SelectableProfileService:
     "resource:///modules/profiles/SelectableProfileService.sys.mjs",
 });
@@ -704,8 +705,22 @@ Preferences.addSetting({
     window.gMainPane.manageProfiles();
   },
 });
+async function pickProfilesFolder(titleL10nId, displayDirectory) {
+  let picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+  picker.init(
+    window.browsingContext,
+    await document.l10n.formatValue(titleL10nId),
+    Ci.nsIFilePicker.modeGetFolder
+  );
+  if (displayDirectory) {
+    picker.displayDirectory = displayDirectory;
+  }
+  let result = await new Promise(resolve => picker.open(resolve));
+  return result == Ci.nsIFilePicker.returnOK ? picker.file.path : null;
+}
+
 Preferences.addSetting({
-  id: "exportProfilesStatus",
+  id: "profilesTransferStatus",
   _status: null,
   setup(emitChange) {
     this.emitChange = emitChange;
@@ -731,33 +746,25 @@ Preferences.addSetting({
 });
 Preferences.addSetting({
   id: "exportProfiles",
-  deps: ["exportProfilesStatus"],
-  disabled: ({ exportProfilesStatus }) => !!exportProfilesStatus.value?.busy,
-  async onUserClick(e, { exportProfilesStatus }) {
+  deps: ["profilesTransferStatus"],
+  disabled: ({ profilesTransferStatus }) =>
+    !!profilesTransferStatus.value?.busy,
+  async onUserClick(e, { profilesTransferStatus }) {
     e.preventDefault();
 
-    let picker = Cc["@mozilla.org/filepicker;1"].createInstance(
-      Ci.nsIFilePicker
-    );
-    picker.init(
-      window.browsingContext,
-      await document.l10n.formatValue("preferences-export-profiles-picker"),
-      Ci.nsIFilePicker.modeGetFolder
-    );
-    let result = await new Promise(resolve => picker.open(resolve));
-    if (result != Ci.nsIFilePicker.returnOK) {
+    let folder = await pickProfilesFolder("preferences-export-profiles-picker");
+    if (!folder) {
       return;
     }
 
-    exportProfilesStatus.value = {
+    profilesTransferStatus.value = {
       busy: true,
       l10nId: "preferences-export-profiles-in-progress",
     };
     try {
-      let { path, exported, skipped } = await lazy.ProfileExporter.exportAll(
-        picker.file.path
-      );
-      exportProfilesStatus.value = {
+      let { path, exported, skipped } =
+        await lazy.ProfileExporter.exportAll(folder);
+      profilesTransferStatus.value = {
         type: skipped.length ? "warning" : "success",
         l10nId: skipped.length
           ? "preferences-export-profiles-partial"
@@ -766,9 +773,58 @@ Preferences.addSetting({
       };
     } catch (error) {
       console.error("Failed to export profiles", error);
-      exportProfilesStatus.value = {
+      profilesTransferStatus.value = {
         type: "error",
         l10nId: "preferences-export-profiles-error",
+      };
+    }
+  },
+});
+Preferences.addSetting({
+  id: "importProfiles",
+  deps: ["profilesTransferStatus"],
+  disabled: ({ profilesTransferStatus }) =>
+    !!profilesTransferStatus.value?.busy,
+  async onUserClick(e, { profilesTransferStatus }) {
+    e.preventDefault();
+
+    // Start in the user data directory, which is where profiles that are
+    // missing from the group are most likely to be.
+    let folder = await pickProfilesFolder(
+      "preferences-import-profiles-picker",
+      Services.dirsvc.get("UAppData", Ci.nsIFile)
+    );
+    if (!folder) {
+      return;
+    }
+
+    profilesTransferStatus.value = {
+      busy: true,
+      l10nId: "preferences-import-profiles-in-progress",
+    };
+    try {
+      let { imported, existing, skipped } =
+        await lazy.ProfileImporter.importFrom(folder);
+      let status = {
+        type: "success",
+        l10nId: "preferences-import-profiles-done",
+        l10nArgs: { count: imported, skipped: skipped.length },
+      };
+      if (skipped.length) {
+        status.type = "warning";
+        status.l10nId = "preferences-import-profiles-partial";
+      } else if (!imported) {
+        status.type = "info";
+        status.l10nId = existing
+          ? "preferences-import-profiles-existing"
+          : "preferences-import-profiles-none";
+      }
+      profilesTransferStatus.value = status;
+    } catch (error) {
+      console.error("Failed to import profiles", error);
+      profilesTransferStatus.value = {
+        type: "error",
+        l10nId: "preferences-import-profiles-error",
       };
     }
   },
@@ -1132,7 +1188,12 @@ SettingGroupManager.registerGroups({
         l10nId: "preferences-export-profiles-button",
       },
       {
-        id: "exportProfilesStatus",
+        id: "importProfiles",
+        control: "moz-box-button",
+        l10nId: "preferences-import-profiles-button",
+      },
+      {
+        id: "profilesTransferStatus",
         control: "moz-message-bar",
       },
       {

@@ -33,6 +33,8 @@ skip-if = [
 
 ["test_fail_recover_storeID.js"]
 
+["test_import_profiles.js"]
+
 ["test_recover_database.js"]
 
 ["test_recover_empty_database.js"]

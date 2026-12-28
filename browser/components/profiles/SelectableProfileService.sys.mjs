@@ -1840,6 +1840,26 @@ class SelectableProfileServiceClass extends EventEmitter {
   }
 
   /**
+   * Add an existing profile directory to the group.
+   *
+   * @param {nsIFile} profileDir A directory inside of the user data directory.
+   * @returns {SelectableProfile} The profile that was added.
+   */
+  async addExistingProfile(profileDir) {
+    await this.maybeSetupDataStore();
+
+    // The current profile can be missing from a group whose database was lost.
+    if (!this.#currentProfile) {
+      this.#currentProfile = await this.#createProfile(
+        ProfilesDatastoreService.constructor.getDirectory("ProfD")
+      );
+    }
+
+    await this.addSelectableProfilePrefs(profileDir.path);
+    return this.#createProfile(profileDir);
+  }
+
+  /**
    * Get the complete list of profiles in the group.
    *
    * @returns {Array<SelectableProfile>}
