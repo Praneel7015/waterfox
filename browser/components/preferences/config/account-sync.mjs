@@ -28,6 +28,7 @@ const XPCOMUtils = ChromeUtils.importESModule(
 const lazy = XPCOMUtils.declareLazy({
   BackupService: "resource:///modules/backup/BackupService.sys.mjs",
   Weave: "resource://services-sync/main.sys.mjs",
+  ProfileExporter: "resource:///modules/profiles/ProfileExporter.sys.mjs",
   SelectableProfileService:
     "resource:///modules/profiles/SelectableProfileService.sys.mjs",
 });
@@ -704,6 +705,75 @@ Preferences.addSetting({
   },
 });
 Preferences.addSetting({
+  id: "exportProfilesStatus",
+  _status: null,
+  setup(emitChange) {
+    this.emitChange = emitChange;
+  },
+  get() {
+    return this._status;
+  },
+  set(status) {
+    this._status = status;
+    this.emitChange();
+  },
+  visible() {
+    return !!this._status;
+  },
+  getControlConfig(config) {
+    return {
+      ...config,
+      l10nId: this._status?.l10nId,
+      l10nArgs: this._status?.l10nArgs ?? {},
+      controlAttrs: { role: "status", type: this._status?.type ?? "info" },
+    };
+  },
+});
+Preferences.addSetting({
+  id: "exportProfiles",
+  deps: ["exportProfilesStatus"],
+  disabled: ({ exportProfilesStatus }) => !!exportProfilesStatus.value?.busy,
+  async onUserClick(e, { exportProfilesStatus }) {
+    e.preventDefault();
+
+    let picker = Cc["@mozilla.org/filepicker;1"].createInstance(
+      Ci.nsIFilePicker
+    );
+    picker.init(
+      window.browsingContext,
+      await document.l10n.formatValue("preferences-export-profiles-picker"),
+      Ci.nsIFilePicker.modeGetFolder
+    );
+    let result = await new Promise(resolve => picker.open(resolve));
+    if (result != Ci.nsIFilePicker.returnOK) {
+      return;
+    }
+
+    exportProfilesStatus.value = {
+      busy: true,
+      l10nId: "preferences-export-profiles-in-progress",
+    };
+    try {
+      let { path, exported, skipped } = await lazy.ProfileExporter.exportAll(
+        picker.file.path
+      );
+      exportProfilesStatus.value = {
+        type: skipped.length ? "warning" : "success",
+        l10nId: skipped.length
+          ? "preferences-export-profiles-partial"
+          : "preferences-export-profiles-done",
+        l10nArgs: { path, count: exported, skipped: skipped.length },
+      };
+    } catch (error) {
+      console.error("Failed to export profiles", error);
+      exportProfilesStatus.value = {
+        type: "error",
+        l10nId: "preferences-export-profiles-error",
+      };
+    }
+  },
+});
+Preferences.addSetting({
   id: "copyProfile",
   deps: ["copyProfileSelect"],
   disabled: ({ copyProfileSelect }) => !copyProfileSelect.value,
@@ -1055,6 +1125,15 @@ SettingGroupManager.registerGroups({
         id: "manageProfiles",
         control: "moz-box-button",
         l10nId: "preferences-manage-profiles-button",
+      },
+      {
+        id: "exportProfiles",
+        control: "moz-box-button",
+        l10nId: "preferences-export-profiles-button",
+      },
+      {
+        id: "exportProfilesStatus",
+        control: "moz-message-bar",
       },
       {
         id: "copyProfileHeader",

@@ -226,6 +226,29 @@ preferences-manage-profiles-button =
   .label = Manage Profiles
 preferences-profiles-settings-button =
   .label = Settings
+preferences-export-profiles-button =
+  .label = Export all profiles
+  .description = Saves every profile to a folder, including history, extensions, and passwords. The folder isn’t encrypted, so keep it somewhere safe.
+# This is the title of the dialog used to pick the folder to export to.
+preferences-export-profiles-picker = Choose where to save your profiles
+preferences-export-profiles-in-progress =
+  .message = Exporting profiles…
+# Variables:
+#   $count (Number) - The number of profiles that were exported.
+#   $path (String) - The path of the folder that was created.
+preferences-export-profiles-done =
+  .message = { $count ->
+      [one] Exported { $count } profile to { $path }
+     *[other] Exported { $count } profiles to { $path }
+  }
+# Variables:
+#   $count (Number) - The number of profiles that were exported.
+#   $skipped (Number) - The number of profiles that could not be exported.
+#   $path (String) - The path of the folder that was created.
+preferences-export-profiles-partial =
+  .message = Exported to { $path }. Profiles exported: { $count }. Profiles skipped because they’re missing or stored elsewhere: { $skipped }.
+preferences-export-profiles-error =
+  .message = Your profiles couldn’t be exported. Check that the folder is writable and has enough free space, then try again.
 # This string labels the entire copy profile section in the profiles sub-pane.
 preferences-copy-profile-header =
     .label = Copy an existing profile
